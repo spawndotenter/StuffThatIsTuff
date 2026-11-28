@@ -15,6 +15,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,"Iowan
 .sq.lm::before{content:"";position:absolute;inset:0;background:rgba(224,184,74,.5)}
 .sq.sel::before{content:"";position:absolute;inset:0;background:rgba(224,184,74,.8)}
 .sq.chk{box-shadow:inset 0 0 0 100cqw rgba(200,40,40,.0);background-image:radial-gradient(circle,rgba(220,50,50,.9) 0,rgba(220,50,50,0) 70%)}
+.sq.pre::before{content:"";position:absolute;inset:0;background:rgba(190,60,70,.65)}
 .sq.mv::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(27,33,40,.35)}
 .sq.cap::after{content:"";position:absolute;inset:4%;border-radius:50%;border:max(3px,.9cqw) solid rgba(27,33,40,.4)}
 .sq:focus-visible{outline:3px solid #fff;outline-offset:-3px;z-index:2}
@@ -26,8 +27,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,"Iowan
 aside{width:300px;max-width:92vw;background:var(--panel);border-radius:6px;padding:20px;display:flex;flex-direction:column;gap:14px}
 h1{margin:0;font-size:28px;font-weight:700;letter-spacing:.01em}
 #status{font-size:18px;min-height:56px;padding:10px 12px;border-left:4px solid var(--acc);background:rgba(255,255,255,.04)}
+#engine{font:13px system-ui,sans-serif;color:var(--mute)}
+#engine:empty{display:none}
 #status.end{border-color:#d9534f}
 .row{display:flex;gap:8px;flex-wrap:wrap}
+.row[hidden]{display:none}
 button.b,select{font:15px system-ui,sans-serif;color:var(--ink);background:#33404c;border:1px solid #475663;border-radius:4px;padding:8px 12px;cursor:pointer}
 button.b:hover,select:hover{background:#3d4c5a}
 button.b:focus-visible,select:focus-visible{outline:2px solid var(--acc)}
@@ -67,6 +71,23 @@ select{flex:1}
         <option value="ai">Play White vs computer</option>
       </select>
     </div>
+    <div class="row" id="levelrow" hidden>
+      <select id="level" aria-label="Computer level">
+        <option value="1">Level 1 (about 250 Elo)</option>
+        <option value="2">Level 2 (about 600 Elo)</option>
+        <option value="3" selected>Level 3 (about 1200 Elo)</option>
+        <option value="4">Level 4 (about 1750 Elo)</option>
+        <option value="5">Level 5 (about 2450 Elo)</option>
+      </select>
+    </div>
+    <div class="row" id="cklevelrow" hidden>
+      <select id="cklevel" aria-label="Checkers computer level">
+        <option value="1">Level 1 (easy)</option>
+        <option value="2" selected>Level 2 (medium)</option>
+        <option value="3">Level 3 (hard)</option>
+      </select>
+    </div>
+    <div id="engine" aria-live="polite"></div>
     <div class="row">
       <button class="b" id="new">New game</button>
       <button class="b" id="undo">Undo</button>
@@ -91,7 +112,7 @@ const nm=i=>'abcdefgh'[i&7]+(8-(i>>3));
 
 function init(){const b=Array(64).fill(null),k='RNBQKBNR';
   for(let c=0;c<8;c++){b[c]='b'+k[c];b[8+c]='bP';b[48+c]='wP';b[56+c]='w'+k[c]}
-  return{b,turn:'w',c:{wK:1,wQ:1,bK:1,bQ:1},ep:-1}}
+  return{b,turn:'w',c:{wK:1,wQ:1,bK:1,bQ:1},ep:-1,hm:0}}
 const at=(b,r,c)=>r>=0&&r<8&&c>=0&&c<8?b[r*8+c]:undefined;
 
 function atk(b,sq,by){const r=sq>>3,c=sq&7,pr=by=='w'?r+1:r-1;
@@ -123,7 +144,8 @@ function pseudo(s,i){const b=s.b,p=b[i],col=p[0],t=p[1],r=i>>3,c=i&7,en=col=='w'
   return out}
 
 function apply(s,m,pr='Q'){
-  const n={b:s.b.slice(),turn:s.turn=='w'?'b':'w',c:{...s.c},ep:-1},p=s.b[m.f],col=p[0];
+  const n={b:s.b.slice(),turn:s.turn=='w'?'b':'w',c:{...s.c},ep:-1,hm:s.hm+1},p=s.b[m.f],col=p[0];
+  if(p[1]=='P'||s.b[m.t])n.hm=0;
   n.b[m.f]=null;n.b[m.t]=m.pr?col+pr:p;
   if(m.ep)n.b[(m.f>>3)*8+(m.t&7)]=null;
   if(m.ca){const h=(m.t>>3)<<3;if((m.t&7)==6){n.b[h+5]=n.b[h+7];n.b[h+7]=null}else{n.b[h+3]=n.b[h];n.b[h]=null}}
@@ -151,25 +173,406 @@ function san(s,m,pr,n){const p=s.b[m.f],t=p[1];let o='';
     if(cap)o+='x';o+=nm(m.t);if(m.pr)o+='='+pr}
   if(inCheck(n))o+=allLegal(n).length?'+':'#';return o}
 
-/* simple computer opponent: 3-ply alpha-beta on material + position */
-function ev(s){let v=0;
-  for(let i=0;i<64;i++){const p=s.b[i];if(!p)continue;const r=i>>3,c=i&7,w=p[0]=='w';
-    let x=V[p[1]];
-    if('NBP'.includes(p[1]))x+=(7-Math.abs(r-3.5)-Math.abs(c-3.5))*3;
-    if(p[1]=='P')x+=(w?6-r:r-1)*4;
-    v+=w?x:-x}
-  return s.turn=='w'?v:-v}
-function nega(s,d,a,b){
-  if(d==0)return ev(s);
-  const ms=allLegal(s);
-  if(!ms.length)return inCheck(s)?-99999-d:0;
-  ms.sort((x,y)=>(s.b[y.t]?1:0)-(s.b[x.t]?1:0));
-  for(const m of ms){const sc=-nega(apply(s,m),d-1,-b,-a);if(sc>=b)return b;if(sc>a)a=sc}
-  return a}
-function bestMove(s){const ms=allLegal(s);let best=[],bs=-Infinity;
-  for(const m of ms){const sc=-nega(apply(s,m),2,-Infinity,Infinity)+Math.random()*6;
-    if(sc>bs){bs=sc;best=[m]}}
-  return best[0]}
+/* ---------- Computer opponent (runs in a background worker) ---------- */
+function createEngine(){
+const VAL=[0,100,320,330,500,900,0],PH=[0,0,1,1,2,4,0],MATE=30000,INF=32000,STOP={};
+/* square bonuses from White's side, a8 first */
+const grid=f=>Array.from({length:64},(_,i)=>f(i>>3,i&7));
+const mid=(r,c)=>Math.min(c,7-c)+Math.min(r,7-r); /* 0 corner .. 6 centre */
+const PST=[null,
+ [0,0,0,0,0,0,0,0, 50,50,50,50,50,50,50,50, 10,10,20,30,30,20,10,10, 5,5,10,25,25,10,5,5,
+  0,0,0,20,20,0,0,0, 5,-5,-10,0,0,-10,-5,5, 5,10,10,-20,-20,10,10,5, 0,0,0,0,0,0,0,0],
+ grid((r,c)=>mid(r,c)*13-48+(r==7?-6:0)),
+ grid((r,c)=>mid(r,c)*5-17+(r==7?-10:0)+(r==6&&(c==1||c==6)?10:0)),
+ grid((r,c)=>(r==1?12:0)+(r==7&&(c==3||c==4)?6:0)-(r>1&&r<7&&(c==0||c==7)?5:0)),
+ grid((r,c)=>mid(r,c)*3-9),
+ grid((r,c)=>(r==7?[20,30,10,-5,0,-5,30,20][c]:r==6?[10,10,-10,-20,-20,-10,10,10][c]:-40))];
+const KEG=grid((r,c)=>mid(r,c)*14-45);
+
+const ray=(i,ds)=>ds.map(([dr,dc])=>{const o=[];let r=(i>>3)+dr,c=(i&7)+dc;
+  while(r>=0&&r<8&&c>=0&&c<8){o.push(r*8+c);r+=dr;c+=dc}return o}).filter(a=>a.length);
+const D=[[1,1],[1,-1],[-1,1],[-1,-1]],O=[[1,0],[-1,0],[0,1],[0,-1]];
+const J=[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]];
+const all=f=>Array.from({length:64},(_,i)=>f(i));
+const DR=all(i=>ray(i,D)),OR=all(i=>ray(i,O)),NT=all(i=>ray(i,J).map(a=>a[0])),KT=all(i=>ray(i,[...D,...O]).map(a=>a[0]));
+
+/* position hashing: two 32-bit keys */
+let seed=2463534242;const rnd=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return seed|0};
+const keys=n=>Int32Array.from({length:n},rnd);
+const Z1=keys(13*64),Z2=keys(13*64),T1=keys(1),T2=keys(1),C1=keys(16),C2=keys(16),E1=keys(65),E2=keys(65);
+
+const b=new Int8Array(64),king=[0,0];
+let side=1,cr=0,ep=-1,h1=0,h2=0,half=0;
+const undo=[],seen=[];
+const CM=all(i=>15&~(i==60?3:i==63?1:i==56?2:i==4?12:i==7?4:i==0?8:0));
+
+function load(s){
+  const code={P:1,N:2,B:3,R:4,Q:5,K:6};
+  for(let i=0;i<64;i++){const p=s.b[i];b[i]=p?code[p[1]]*(p[0]=='w'?1:-1):0;if(p&&p[1]=='K')king[p[0]=='w'?0:1]=i}
+  side=s.turn=='w'?1:-1;cr=(s.c.wK?1:0)|(s.c.wQ?2:0)|(s.c.bK?4:0)|(s.c.bQ?8:0);ep=s.ep;
+  h1=C1[cr]^E1[ep+1];h2=C2[cr]^E2[ep+1];
+  for(let i=0;i<64;i++)if(b[i]){const z=(b[i]+6)*64+i;h1^=Z1[z];h2^=Z2[z]}
+  if(side<0){h1^=T1[0];h2^=T2[0]}
+  undo.length=0;half=0}
+
+function attacked(sq,by){
+  const r=sq>>3,c=sq&7,pr=r+by;
+  if(pr>=0&&pr<8){if(c>0&&b[pr*8+c-1]==by)return true;if(c<7&&b[pr*8+c+1]==by)return true}
+  for(const t of NT[sq])if(b[t]==2*by)return true;
+  for(const t of KT[sq])if(b[t]==6*by)return true;
+  for(const a of DR[sq])for(const t of a){const q=b[t];if(q){if(q==3*by||q==5*by)return true;break}}
+  for(const a of OR[sq])for(const t of a){const q=b[t];if(q){if(q==4*by||q==5*by)return true;break}}
+  return false}
+const inCheck=()=>attacked(king[side>0?0:1],-side);
+
+/* move = from | to<<6 | promotion<<12 | flag<<15 (1 en passant, 2 castle, 3 double push) */
+function gen(noisy){
+  const o=[],add=(f,t,pr=0,fl=0)=>o.push(f|t<<6|pr<<12|fl<<15);
+  for(let i=0;i<64;i++){const p=b[i]*side;if(p<=0)continue;
+    if(p==1){const d=-8*side,r=i>>3,c=i&7,promo=r==(side>0?1:6),to=i+d;
+      const push=t=>{if(promo){add(i,t,5);add(i,t,2);if(!noisy){add(i,t,4);add(i,t,3)}}else add(i,t)};
+      if(!b[to]&&(!noisy||promo)){push(to);if(!noisy&&r==(side>0?6:1)&&!b[to+d])add(i,to+d,0,3)}
+      for(const dc of[-1,1]){if(c+dc<0||c+dc>7)continue;const t=to+dc;
+        if(b[t]*side<0)push(t);else if(t==ep)add(i,t,0,1)}}
+    else if(p==2||p==6){for(const t of(p==2?NT:KT)[i]){const q=b[t]*side;if(q<0||(!q&&!noisy))add(i,t)}
+      if(p==6&&!noisy&&i==(side>0?60:4)){const h=side>0?56:0,k=side>0?cr&1:cr&4,qs=side>0?cr&2:cr&8,e=-side;
+        if(k&&!b[h+5]&&!b[h+6]&&b[h+7]==4*side&&!attacked(i,e)&&!attacked(h+5,e)&&!attacked(h+6,e))add(i,h+6,0,2);
+        if(qs&&!b[h+1]&&!b[h+2]&&!b[h+3]&&b[h]==4*side&&!attacked(i,e)&&!attacked(h+3,e)&&!attacked(h+2,e))add(i,h+2,0,2)}}
+    else{for(let k=0;k<2;k++){if((k==0&&p==4)||(k==1&&p==3))continue;
+      for(const a of(k?OR:DR)[i])for(const t of a){const q=b[t]*side;
+        if(!q){if(!noisy)add(i,t)}else{if(q<0)add(i,t);break}}}}}
+  return o}
+
+function xor(p,sq){const z=(p+6)*64+sq;h1^=Z1[z];h2^=Z2[z]}
+function put(sq,p){if(b[sq])xor(b[sq],sq);b[sq]=p;if(p)xor(p,sq)}
+/* returns false (and leaves the board unchanged) if the move exposes the king */
+function make(m){
+  const f=m&63,t=m>>6&63,pr=m>>12&7,fl=m>>15,p=b[f],csq=fl==1?t+8*side:t,cap=b[csq];
+  undo.push([m,cap,cr,ep,h1,h2,half]);seen.push(h1,h2);
+  half=(cap||p==side)?0:half+1;
+  if(fl==1)put(csq,0);
+  put(f,0);put(t,pr?pr*side:p);
+  if(fl==2){const h=t&56;if((t&7)==6){put(h+5,b[h+7]);put(h+7,0)}else{put(h+3,b[h]);put(h,0)}}
+  if(p==6*side)king[side>0?0:1]=t;
+  h1^=C1[cr]^E1[ep+1];h2^=C2[cr]^E2[ep+1];
+  cr&=CM[f]&CM[t];ep=fl==3?(f+t)/2:-1;
+  h1^=C1[cr]^E1[ep+1]^T1[0];h2^=C2[cr]^E2[ep+1]^T2[0];
+  side=-side;
+  if(attacked(king[side<0?0:1],side)){unmake();return false}
+  return true}
+function unmake(){
+  const[m,cap,c,e,k1,k2,hm]=undo.pop();seen.length-=2;side=-side;
+  const f=m&63,t=m>>6&63,pr=m>>12&7,fl=m>>15,p=pr?side:b[t];
+  b[f]=p;b[t]=0;b[fl==1?t+8*side:t]=cap;
+  if(fl==2){const h=t&56;if((t&7)==6){b[h+7]=b[h+5];b[h+5]=0}else{b[h]=b[h+3];b[h+3]=0}}
+  if(p==6*side)king[side>0?0:1]=f;
+  cr=c;ep=e;h1=k1;h2=k2;half=hm}
+
+const pf=[new Int8Array(8),new Int8Array(8)];
+function evaluate(){
+  let mg=0,eg=0,phase=0,bw=0,bb=0,npw=0;pf[0].fill(0);pf[1].fill(0);
+  for(let i=0;i<64;i++){const q=b[i];if(q==1)pf[0][i&7]++;else if(q==-1)pf[1][i&7]++}
+  for(let i=0;i<64;i++){const q=b[i];if(!q)continue;
+    const w=q>0,p=w?q:-q,s=w?1:-1,j=w?i:i^56,c=i&7,r=j>>3,us=w?0:1;
+    let m=VAL[p]+PST[p][j],e=VAL[p]+(p==6?KEG[j]:PST[p][j]);
+    phase+=PH[p];
+    if(p==1){e+=20;
+      if(pf[us][c]>1){m-=10;e-=18}
+      if(!(c>0&&pf[us][c-1])&&!(c<7&&pf[us][c+1])){m-=12;e-=12}
+      let passed=true;
+      for(let rr=r-1;rr>0&&passed;rr--)for(let cc=Math.max(0,c-1);cc<=Math.min(7,c+1);cc++)
+        if(b[(w?rr:7-rr)*8+cc]==-s){passed=false;break}
+      if(passed){const a=6-r;m+=a*a*2+5;e+=a*a*5+10}}
+    else if(p<6){npw++;
+      if(p==3){if(w)bw++;else bb++}
+      if(p==4&&!pf[us][c]){const x=pf[1-us][c]?10:22;m+=x;e+=x/2}
+      if(p>1){let n=0;
+        if(p==2){for(const t of NT[i])if(b[t]*s<=0)n++;n-=4}
+        else{if(p!=4)for(const a of DR[i])for(const t of a){if(b[t]*s<=0)n++;if(b[t])break}
+             if(p!=3)for(const a of OR[i])for(const t of a){if(b[t]*s<=0)n++;if(b[t])break}
+             n-=p==3?6:p==4?7:13}
+        m+=n*(p==5?1:3);e+=n*(p==5?2:4)}}
+    else{ /* king shelter */
+      if(r>=6)for(let cc=Math.max(0,c-1);cc<=Math.min(7,c+1);cc++){
+        if(b[i-8*s+cc-c]==s)m+=12;else if(!pf[us][cc])m-=18}}
+    mg+=s*m;eg+=s*e}
+  if(bw>1){mg+=30;eg+=45}if(bb>1){mg-=30;eg-=45}
+  const ph=Math.min(phase,24);let v=(mg*ph+eg*(24-ph))/24|0;
+  /* when far ahead in an endgame, push the losing king to the edge and approach it */
+  if(ph<=10&&Math.abs(v)>350){const win=v>0?0:1,l=king[1-win],k=king[win];
+    const x=(6-mid(l>>3,l&7))*12+(14-Math.abs((k>>3)-(l>>3))-Math.abs((k&7)-(l&7)))*6;
+    v+=v>0?x:-x}
+  return v*side+10}
+
+const TTN=1<<18,tt=new Array(TTN),killers=[],hh=new Int32Array(4096*2);
+let nodes=0,deadline=0,maxNodes=0,canStop=false;
+function tick(){if((++nodes&1023)==0&&canStop&&(Date.now()>deadline||nodes>maxNodes))throw STOP}
+function order(ms,best,ply){
+  const k=killers[ply]||[],o=side>0?0:4096;
+  const sc=ms.map(m=>{if(m==best)return 1e9;const f=m&63,t=m>>6&63,v=Math.abs(b[t])||(m>>15==1?1:0),pr=m>>12&7;
+    if(v||pr)return 1e8+VAL[v]*10-VAL[Math.abs(b[f])]/10+(pr==5?9000:0);
+    if(m==k[0])return 9e7;if(m==k[1])return 8e7;return hh[o+(m&4095)]});
+  return ms.map((_,i)=>i).sort((x,y)=>sc[y]-sc[x]).map(i=>ms[i])}
+
+function quiesce(al,be,ply){
+  tick();
+  const stand=evaluate();
+  if(ply>60||stand>=be)return stand;
+  if(stand>al)al=stand;
+  for(const m of order(gen(true),0,ply)){
+    const v=Math.abs(b[m>>6&63])||1;
+    if(!(m>>12&7)&&stand+VAL[v]+200<al)continue;
+    if(!make(m))continue;
+    const s=-quiesce(-be,-al,ply+1);unmake();
+    if(s>=be)return s;if(s>al)al=s}
+  return al}
+
+function repeated(){for(let i=seen.length-2,n=0;i>=0;i-=2,n++)if(seen[i]==h1&&seen[i+1]==h2)return true;return false}
+
+function search(d,al,be,ply,canNull){
+  if(ply&&(half>=100||repeated()))return 0;
+  const chk=inCheck();
+  if(chk&&ply<40)d++;
+  if(d<=0)return quiesce(al,be,ply);
+  tick();
+  const slot=h1&(TTN-1),e=tt[slot];let hm=0;
+  if(e&&e.k1==h1&&e.k2==h2){hm=e.m;
+    if(ply&&e.d>=d){let s=e.s;if(s>MATE-500)s-=ply;else if(s<-MATE+500)s+=ply;
+      if(e.f==0||(e.f==1&&s>=be)||(e.f==2&&s<=al))return s}}
+  const pv=be-al>1;
+  if(!chk&&!pv&&ply&&Math.abs(be)<MATE-500){
+    const st=evaluate();
+    if(d<=3&&st-120*d>=be)return st;
+    if(canNull&&d>=3&&st>=be&&b.some(q=>q*side>1&&q*side<6)){
+      undo.push([ep,h1,h2,half]);seen.push(h1,h2);
+      h1^=E1[ep+1]^E1[0]^T1[0];h2^=E2[ep+1]^E2[0]^T2[0];ep=-1;side=-side;half=0;
+      const s=-search(d-3-(d>6?1:0),-be,-be+1,ply+1,false);
+      const u=undo.pop();seen.length-=2;ep=u[0];h1=u[1];h2=u[2];half=u[3];side=-side;
+      if(s>=be)return be}}
+  let best=-INF,bm=0,n=0;const a0=al;
+  for(const m of order(gen(false),hm,ply)){
+    const quiet=!b[m>>6&63]&&!(m>>12&7)&&(m>>15)!=1;
+    if(!make(m))continue;n++;
+    let s;
+    if(n==1)s=-search(d-1,-be,-al,ply+1,true);
+    else{let red=0;
+      if(d>=3&&n>3&&quiet&&!chk&&!inCheck())red=1+(n>10?1:0)+(d>6&&n>20?1:0);
+      s=-search(d-1-red,-al-1,-al,ply+1,true);
+      if(s>al&&red)s=-search(d-1,-al-1,-al,ply+1,true);
+      if(s>al&&s<be)s=-search(d-1,-be,-al,ply+1,true)}
+    unmake();
+    if(s>best){best=s;bm=m}
+    if(s>al)al=s;
+    if(al>=be){if(quiet){const k=killers[ply]||(killers[ply]=[]);if(k[0]!=m){k[1]=k[0];k[0]=m}
+        const x=(side>0?0:4096)+(m&4095);hh[x]=Math.min(hh[x]+d*d,7e7)}break}}
+  if(!n)return chk?-MATE+ply:0;
+  let s=best;if(s>MATE-500)s+=ply;else if(s<-MATE+500)s-=ply;
+  tt[slot]={k1:h1,k2:h2,d,s,m:bm,f:best>=be?1:best>a0?0:2};
+  return best}
+
+const legalMoves=()=>gen(false).filter(m=>{if(!make(m))return false;unmake();return true});
+
+/* Levels 1-4 are deliberately weakened. Elo figures are rough targets.
+   random: chance of any legal move.  noise: error added to each move's score (centipawns).
+   depth: look-ahead for weak levels. */
+const LEVELS={
+  1:{depth:1,random:.45,noise:220,quiet:false},
+  2:{depth:1,random:.12,noise:130,quiet:false},
+  3:{depth:2,random:.02,noise:65,quiet:true},
+  4:{depth:4,random:0,noise:30,quiet:true,time:2500},
+  5:{full:true,time:5000,nodes:Infinity}};
+
+function best(req){
+  const L=LEVELS[req.level]||LEVELS[3];
+  seen.length=0;const past=[];
+  for(const s of req.history||[]){load(s);past.push(h1,h2)}
+  load(req.state);seen.push(...past);
+  half=req.state.hm||0;
+  let ms=legalMoves();if(!ms.length)return null;
+  const out=m=>({f:m&63,t:m>>6&63,pr:' PNBRQ'[m>>12&7].trim()||'Q'});
+  nodes=0;canStop=false;killers.length=0;hh.fill(0);tt.fill(undefined);
+  deadline=Date.now()+(req.time||L.time||5000);maxNodes=L.nodes||Infinity;
+  const root=[undo.length,seen.length];
+  const restore=()=>{load(req.state);seen.length=root[1];seen.splice(0,past.length,...past)};
+
+  if(L.random&&Math.random()<L.random)return out(ms[Math.random()*ms.length|0]);
+
+  if(!L.full){
+    /* score every move, then add random error */
+    let pick=ms[0],ps=-Infinity,done=null;
+    try{
+      for(let d=L.time?1:L.depth;d<=L.depth;d++){
+        const sc=[];
+        for(const m of ms){make(m);let s;
+          if(L.quiet)s=-search(d-1,-INF,INF,1,true);
+          else s=-evaluate(); /* does not see the reply */
+          if(!L.quiet&&inCheck()&&!legalMoves().length)s=MATE;
+          unmake();sc.push(s)}
+        done=sc;canStop=!!L.time}
+    }catch(x){if(x!==STOP)throw x;restore()}
+    ms.forEach((m,i)=>{const s=done[i]+(Math.random()+Math.random()-1)*L.noise*2;if(s>ps){ps=s;pick=m}});
+    return out(pick)}
+
+  /* full strength: iterative deepening until time runs out */
+  let bm=ms[0];
+  try{
+    for(let d=1;d<=40;d++){
+      let al=-INF,cur=0,n=0;
+      ms=order(ms,bm,0);
+      for(const m of ms){make(m);let s;
+        if(!n++)s=-search(d-1,-INF,-al,1,true);
+        else{s=-search(d-1,-al-1,-al,1,true);if(s>al)s=-search(d-1,-INF,-al,1,true)}
+        unmake();
+        if(s>al){al=s;cur=m;bm=m}}
+      canStop=true;best.depth=d;
+      if(Math.abs(al)>MATE-100||ms.length==1||Date.now()>deadline-(deadline-Date.now()>0?(req.time||L.time)*.5:0))break}
+  }catch(x){if(x!==STOP)throw x}
+  best.nodes=nodes;
+  return out(bm)}
+
+function perft(d){if(!d)return 1;let n=0;for(const m of gen(false))if(make(m)){n+=perft(d-1);unmake()}return n}
+return{best,load,perft,hash:()=>[h1,h2]}}
+
+/* ---------- Stockfish ----------
+   Stockfish.js (https://github.com/nmrugg/stockfish.js), a browser build of
+   Stockfish (https://stockfishchess.org/). GPL-3.0. Loaded at run time, not bundled. */
+const SF_NAME='stockfish-18-lite-single';
+const SF_SOURCES=[
+  ...(location.protocol.startsWith('http')?[new URL('.',location.href).href]:[]), /* files placed next to this page */
+  'https://unpkg.com/stockfish@18.0.8/bin/',
+  'https://cdn.jsdelivr.net/npm/stockfish@18.0.8/bin/'];
+const SF_TIMEOUT=45000;
+/* Levels 4-5 use Stockfish's own strength limiter. It only goes down to 1320, so for
+   levels 1-3 Stockfish scores the moves and we deliberately pick imperfect ones.
+   random: chance of any legal move.  noise: error added to each score (centipawns). */
+const SF_LEVELS={
+  1:{depth:1,random:.45,noise:220},
+  2:{depth:2,random:.15,noise:170},
+  3:{depth:4,random:.03,noise:80},
+  4:{elo:1750,time:1000},
+  5:{elo:2450,time:2000}};
+
+let sf=null,sfLoading=null,sfFailed=false,sfBusy=false;
+function engineNote(t){$('engine').textContent=t}
+function startSF(base){return new Promise((ok,fail)=>{
+  let w,t;
+  const bad=()=>{clearTimeout(t);if(w)w.terminate();fail()};
+  try{
+    const js=base+SF_NAME+'.js',wasm=base+SF_NAME+'.wasm';
+    const code=`self.addEventListener('unhandledrejection',e=>setTimeout(()=>{throw e.reason}));importScripts(${JSON.stringify(js)});`;
+    w=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'}))+'#'+encodeURIComponent(wasm));
+  }catch(x){return bad()}
+  t=setTimeout(bad,SF_TIMEOUT);
+  w.onerror=e=>{e.preventDefault();bad()};
+  w.onmessage=e=>{if(String(e.data).includes('uciok')){clearTimeout(t);w.onmessage=w.onerror=null;ok(w)}};
+  w.postMessage('uci')})}
+function loadSF(){
+  if(sf)return Promise.resolve(sf);
+  if(sfFailed||typeof Worker=='undefined')return Promise.resolve(null);
+  if(!sfLoading){engineNote('Loading Stockfish…');
+    sfLoading=(async()=>{
+      for(const base of SF_SOURCES){try{sf=await startSF(base);break}catch(x){}}
+      sfFailed=!sf;sfLoading=null;
+      engineNote(sf?'Engine: Stockfish 18 (lite)':'Stockfish could not load, so the built-in backup engine is playing. Check your connection, then press New game to retry.');
+      return sf})()}
+  return sfLoading}
+
+const uci=(f,t,pr)=>nm(f)+nm(t)+(pr?pr.toLowerCase():'');
+const fromUci=s=>{const q=a=>(8-+a[1])*8+'abcdefgh'.indexOf(a[0]);return{f:q(s),t:q(s.slice(2)),pr:s[4]?s[4].toUpperCase():'Q'}};
+
+/* asks a loaded Stockfish for a move; resolves null if it stops responding */
+function askSF(w,level,moves){return new Promise(res=>{
+  const L=SF_LEVELS[level],scores=new Map();
+  const end=r=>{clearTimeout(guard);w.onmessage=w.onerror=null;sfBusy=false;res(r)};
+  const guard=setTimeout(()=>end(null),15000);
+  w.onerror=e=>{e.preventDefault();end(null)};
+  w.onmessage=e=>{const line=String(e.data);
+    const m=line.match(/ score (cp|mate) (-?\d+).* pv (\S+)/);
+    if(m){const v=+m[2];scores.set(m[3],m[1]=='cp'?v:v>0?100000-v:-100000-v)}
+    if(line.startsWith('bestmove')){const bm=line.split(' ')[1];
+      if(bm=='(none)')return end(null);
+      let pick=bm;
+      if(!L.elo){
+        if(Math.random()<L.random){const a=allLegal(S),x=a[Math.random()*a.length|0];return end({f:x.f,t:x.t,pr:'Q'})}
+        let top=-Infinity;
+        for(const[mv,v]of scores){const s=v+(Math.random()+Math.random()-1)*L.noise*2;if(s>top){top=s;pick=mv}}}
+      end(fromUci(pick))}};
+  sfBusy=true;
+  w.postMessage('setoption name UCI_LimitStrength value '+!!L.elo);
+  if(L.elo)w.postMessage('setoption name UCI_Elo value '+L.elo);
+  w.postMessage('setoption name MultiPV value '+(L.elo?1:256));
+  w.postMessage('position startpos'+(moves.length?' moves '+moves.join(' '):''));
+  w.postMessage(L.elo?'go movetime '+L.time:'go depth '+L.depth)})}
+
+/* ---------- Running the computer's turn ---------- */
+let worker=null,workerOK=typeof Worker!='undefined',job=0,localEngine=null;
+function cancelAI(){clearTimeout(timer);job++;
+  if(worker){worker.terminate();worker=null}
+  if(sfBusy){sf.terminate();sf=null;sfBusy=false}}
+function backup(req,done,id){
+  const here=()=>{timer=setTimeout(()=>{if(id!=job)return;localEngine=localEngine||createEngine();done(localEngine.best(req))},50)};
+  if(!workerOK)return here();
+  try{
+    const code=createEngine.toString()+';const E=createEngine();onmessage=e=>postMessage(E.best(e.data))';
+    worker=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
+    worker.onmessage=e=>done(e.data);
+    worker.onerror=e=>{e.preventDefault();if(id!=job)return;workerOK=false;worker=null;here()};
+    worker.postMessage(req)
+  }catch(x){workerOK=false;worker=null;here()}}
+async function aiTurn(){
+  cancelAI();
+  if($('mode').value!='ai'||S.turn!='b'||over)return;
+  const id=job,level=+$('level').value;
+  msg='Computer is thinking… You can premove.';render();
+  let started=Date.now();
+  const done=r=>{if(id!=job)return;timer=setTimeout(()=>{
+    const m=r&&allLegal(S).find(x=>x.f==r.f&&x.t==r.t);if(m)computerMoved(m,r.pr)},Math.max(0,350-(Date.now()-started)))};
+  const w=await loadSF();
+  if(id!=job)return;
+  started=Date.now();
+  if(w){
+    const r=await askSF(w,level,hist.map(e=>uci(e.m.f,e.m.t,e.m.pr?e.pr:'')));
+    if(id!=job)return;
+    if(r)return done(r);
+    w.terminate();sf=null;sfFailed=true;
+    engineNote('Stockfish stopped responding, so the built-in backup engine is playing. Press New game to retry.')}
+  backup({state:S,history:hist.map(e=>e.s),level},done,id)}
+
+/* ---------- Premoves (against the computer) ---------- */
+let premove=null;
+const premoving=()=>$('mode').value=='ai'&&S.turn=='b'&&!over;
+/* every square the piece could reach if other pieces moved out of the way */
+function preTargets(i){
+  const p=S.b[i],r=i>>3,c=i&7,out=[];
+  for(let t=0;t<64;t++){if(t==i)continue;const dr=(t>>3)-r,dc=(t&7)-c,ar=Math.abs(dr),ac=Math.abs(dc);
+    const diag=ar==ac,line=!dr||!dc;
+    const ok={P:(dc==0&&(dr==-1||(dr==-2&&r==6)))||(dr==-1&&ac==1),N:ar*ac==2,B:diag,R:line,Q:diag||line,
+      K:Math.max(ar,ac)==1||(i==60&&((t==62&&S.c.wK)||(t==58&&S.c.wQ)))}[p[1]];
+    if(ok)out.push({f:i,t})}
+  return out}
+function preClick(i){
+  if(sel!=null&&targets.some(x=>x.t==i)){premove={f:sel,t:i};sel=null;targets=[]}
+  else{const p=S.b[i],again=i==sel;premove=null;sel=null;targets=[];
+    if(p&&p[0]=='w'&&!again){sel=i;targets=preTargets(i)}}
+  render()}
+function clearPremove(){
+  if(!premove&&!(premoving()&&sel!=null))return;
+  premove=null;sel=null;targets=[];render()}
+function computerMoved(m,pr){
+  const held=sel;
+  play(m,pr);
+  if(over){premove=null;render();return}
+  if(premove){timer=setTimeout(()=>{const q=premove;premove=null;
+      const x=allLegal(S).find(y=>y.f==q.f&&y.t==q.t);
+      if(x)play(x,'Q');else render()},150)}
+  else if(held!=null&&S.b[held]&&S.b[held][0]=='w'){sel=held;targets=legal(S,held);render()}}
+
+/* ---------- Draw rules ---------- */
+function posKey(s){
+  /* en passant only distinguishes positions when the capture is actually legal */
+  const ep=s.ep>=0&&allLegal(s).some(m=>m.ep)?s.ep:-1;
+  return s.b.join(',')+s.turn+s.c.wK+s.c.wQ+s.c.bK+s.c.bQ+ep}
+const repetitions=()=>{const k=posKey(S);return 1+hist.filter(e=>posKey(e.s)==k).length};
 
 /* ---------- UI state ---------- */
 let S=init(),hist=[],sel=null,targets=[],flip=false,over=false,msg='',timer=null,pending=null;
@@ -177,13 +580,15 @@ let S=init(),hist=[],sel=null,targets=[],flip=false,over=false,msg='',timer=null
 function status(){const ms=allLegal(S),chk=inCheck(S),w=S.turn=='w';over=false;
   if(!ms.length){over=true;msg=chk?(w?'Black':'White')+' wins by checkmate.':'Draw by stalemate.'}
   else if(insufficient(S)){over=true;msg='Draw: not enough material to mate.'}
+  else if(repetitions()>=3){over=true;msg='Draw by threefold repetition.'}
+  else if(S.hm>=100){over=true;msg='Draw by the 50-move rule.'}
   else msg=(w?'White':'Black')+' to move'+(chk?' — check.':'.')}
 
 function render(){
   const lm=hist.length?hist[hist.length-1].m:null,ks=inCheck(S)?kingSq(S.b,S.turn):-1;
   let h='';
   for(let k=0;k<64;k++){const i=flip?63-k:k,r=i>>3,c=i&7,p=S.b[i],cls=['sq',(r+c)%2?'d':'l'];
-    if(i==sel)cls.push('sel');if(lm&&(i==lm.f||i==lm.t))cls.push('lm');if(i==ks)cls.push('chk');
+    if(i==sel)cls.push('sel');if(lm&&(i==lm.f||i==lm.t))cls.push('lm');if(i==ks)cls.push('chk');if(premove&&(i==premove.f||i==premove.t))cls.push('pre');
     const tg=targets.find(m=>m.t==i);if(tg)cls.push(p||tg.ep?'cap':'mv');
     h+=`<button class="${cls.join(' ')}" data-i="${i}" aria-label="${nm(i)}${p?' '+(p[0]=='w'?'white ':'black ')+NAMES[p[1]]:''}">`
       +(c==(flip?7:0)?`<i class="rk">${8-r}</i>`:'')+(r==(flip?0:7)?`<i class="fl">${'abcdefgh'[c]}</i>`:'')
@@ -198,11 +603,12 @@ function render(){
 
 function play(m,pr='Q'){
   const n=apply(S,m,pr),cap=S.b[m.t]||(m.ep?S.b[(m.f>>3)*8+(m.t&7)]:null);
-  hist.push({s:S,m,san:san(S,m,pr,n),cap});S=n;sel=null;targets=[];status();render();
-  if($('mode').value=='ai'&&S.turn=='b'&&!over)timer=setTimeout(()=>{const m=bestMove(S);if(m)play(m)},250)}
+  hist.push({s:S,m,pr,san:san(S,m,pr,n),cap});S=n;sel=null;targets=[];status();render();aiTurn()}
 
 function click(i){
-  if(over||pending||($('mode').value=='ai'&&S.turn=='b'))return;
+  if(over||pending)return;
+  if(premoving())return preClick(i);
+  if(premove)return; /* a premove is about to be played */
   const m=targets.filter(x=>x.t==i);
   if(sel!=null&&m.length){
     if(m[0].pr){pending=m[0];const col=S.turn;
@@ -213,12 +619,13 @@ function click(i){
   if(p&&p[0]==S.turn&&i!=sel){sel=i;targets=legal(S,i)}else{sel=null;targets=[]}
   render()}
 
-$('board').addEventListener('click',e=>{const b=e.target.closest('.sq');if(b)G.click(+b.dataset.i)});
+$('board').addEventListener('click',e=>{const b=e.target.closest('.sq');if(b)(game=='ck'?ckClick:click)(+b.dataset.i)});
 $('pbtns').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   const m=pending;pending=null;$('promo').classList.remove('on');play(m,b.dataset.p)});
 
-function reset(){clearTimeout(timer);S=init();hist=[];sel=null;targets=[];pending=null;
-  flip=false;$('promo').classList.remove('on');status();render()}
+function reset(){cancelAI();premove=null;sfFailed=false;if(!sf&&!sfLoading)engineNote('');S=init();hist=[];sel=null;targets=[];pending=null;
+  flip=false;$('promo').classList.remove('on');status();render();
+  if($('mode').value=='ai')loadSF()}
 /* ---------- Checkers (American rules: forced captures, multi-jumps, kings) ---------- */
 let C,ch=[],cs=null,ct=[],cf=false,co=false,cm='';
 const ckDirs=p=>p!=p.toLowerCase()?[[-1,-1],[-1,1],[1,-1],[1,1]]:p=='w'?[[-1,-1],[-1,1]]:[[1,-1],[1,1]];
@@ -238,14 +645,57 @@ function ckAll(s){const jm=[],sm=[];
 function ckApply(s,m){const b=s.b.slice(),p=b[m.f];b[m.f]=null;for(const c of m.caps)b[c]=null;
   b[m.t]=(p==p.toLowerCase()&&(m.t>>3)==(p=='w'?0:7))?p.toUpperCase():p;
   return{b,turn:s.turn=='w'?'b':'w'}}
-function cEv(s){let v=0;for(let i=0;i<64;i++){const p=s.b[i];if(!p)continue;
-  const w=p.toLowerCase()=='w',K=p!=p.toLowerCase(),r=i>>3,x=K?170:100+(w?7-r:r)*3;v+=w?x:-x}
-  return s.turn=='w'?v:-v}
-function cNega(s,d,a,b){const ms=ckAll(s);if(!ms.length)return-99999-d;if(d==0)return cEv(s);
-  for(const m of ms){const sc=-cNega(ckApply(s,m),d-1,-b,-a);if(sc>=b)return b;if(sc>a)a=sc}return a}
-function ckBest(s){let best=null,bs=-Infinity;
-  for(const m of ckAll(s)){const sc=-cNega(ckApply(s,m),4,-Infinity,Infinity)+Math.random()*4;if(sc>bs){bs=sc;best=m}}
-  return best}
+/* ---------- Checkers computer, levels 1-3 ---------- */
+function createCkEngine(){
+  /* ckDirs, ckJ, ckAll and ckApply are shared with the game */
+  const STOP={};let nodes=0,deadline=0,canStop=false;
+  function evaluate(s){let v=0,w=0,bl=0,kings=0;const at=[];
+    for(let i=0;i<64;i++){const p=s.b[i];if(!p)continue;
+      const red=p.toLowerCase()=='w',K=p!=p.toLowerCase(),r=i>>3,c=i&7,adv=red?7-r:r;
+      let x=K?160:100+adv*adv/2+adv;
+      if(!K&&adv==0&&(c>0&&c<7))x+=8;           /* guard the back row */
+      if(c>=2&&c<=5&&r>=2&&r<=5)x+=K?8:4;        /* centre control */
+      if(K){kings++;at.push([red,r,c])}
+      if(red){v+=x;w++}else{v-=x;bl++}}
+    if(w+bl)v+=(v>0?1:v<0?-1:0)*Math.round(200*Math.abs(w-bl)/(w+bl)); /* ahead? trade down */
+    /* endgame: the stronger side's kings chase, the weaker side's keep away */
+    if(w+bl<=8&&kings&&w!=bl){const strong=w>bl;
+      for(const[red,r,c]of at)if(red==strong){let near=14;
+        for(let i=0;i<64;i++){const p=s.b[i];if(p&&(p.toLowerCase()=='w')!=strong)near=Math.min(near,Math.max(Math.abs((i>>3)-r),Math.abs((i&7)-c)))}
+        v+=(strong?-1:1)*near*5}}
+    return s.turn=='w'?v:-v}
+  function search(s,d,a,b,ply){
+    if((++nodes&511)==0&&canStop&&Date.now()>deadline)throw STOP;
+    const ms=ckAll(s);if(!ms.length)return-99999+ply;
+    /* never stop in the middle of a forced capture sequence */
+    if(d<=0&&(!ms[0].caps.length||ply>40))return evaluate(s);
+    ms.sort((x,y)=>y.caps.length-x.caps.length);
+    for(const m of ms){const sc=-search(ckApply(s,m),d-1,-b,-a,ply+1);if(sc>=b)return b;if(sc>a)a=sc}
+    return a}
+  function best(req){
+    const s=req.state,level=req.level;let ms=ckAll(s);if(!ms.length)return null;
+    if(ms.length==1)return ms[0];
+    nodes=0;canStop=false;
+    if(level<3){
+      if(Math.random()<(level==1?.4:.05))return ms[Math.random()*ms.length|0];
+      let pick,top=-Infinity;
+      for(const m of ms){const n=ckApply(s,m);
+        /* level 1 does not look at your reply; level 2 looks a few moves ahead */
+        const sc=(level==1?-evaluate(n):-search(n,3,-Infinity,Infinity,1))+Math.random()*(level==1?60:20);
+        if(sc>top){top=sc;pick=m}}
+      return pick}
+    /* level 3: search deeper and deeper until time runs out */
+    const start=Date.now(),time=req.time||1500;deadline=start+time;
+    ms=ms.slice().sort(()=>Math.random()-.5);
+    let bm=ms[0];
+    try{for(let d=1;d<=30;d++){
+        let a=-Infinity,cur=bm;
+        for(const m of ms){const sc=-search(ckApply(s,m),d-1,-Infinity,-a,1);if(sc>a){a=sc;cur=bm=m}}
+        ms=[cur,...ms.filter(m=>m!==cur)];canStop=true;best.depth=d;
+        if(Math.abs(a)>90000||Date.now()-start>time/2)break}}
+    catch(x){if(x!==STOP)throw x}
+    return bm}
+  return{best}}
 function ckStatus(){const ms=ckAll(C),w=C.turn=='w';co=!ms.length;
   cm=co?(w?'Black':'Red')+' wins. '+(w?'Red':'Black')+' has no moves left.':(w?'Red':'Black')+' to move'+(ms[0].caps.length?' — capture required.':'.')}
 function ckRender(){const lm=ch.length?ch[ch.length-1].m:null;let h='';
@@ -262,37 +712,70 @@ function ckRender(){const lm=ch.length?ch[ch.length-1].m:null;let h='';
   $('cb').innerHTML=`<span style="color:#d9402f">${'●'.repeat(b)}</span>`}
 function ckPlay(m){ch.push({s:C,m,t:nm(m.f)+(m.caps.length?'x':'-')+nm(m.t),cap:m.caps.map(i=>C.b[i])});
   C=ckApply(C,m);cs=null;ct=[];ckStatus();ckRender();ckKick()}
-function ckKick(){if($('mode').value=='ai'&&C.turn=='b'&&!co)timer=setTimeout(()=>{const m=ckBest(C);if(m)ckPlay(m)},300)}
+let ckWorker=null;
+function ckCancel(){clearTimeout(timer);job++;if(ckWorker){ckWorker.terminate();ckWorker=null}}
+function ckKick(){
+  if(game!='ck'||$('mode').value!='ai'||C.turn!='b'||co)return;
+  ckCancel();
+  const id=job,started=Date.now(),req={state:C,level:+$('cklevel').value};
+  cm='Computer is thinking…';ckRender();
+  const done=r=>{if(id!=job)return;timer=setTimeout(()=>{
+    const m=r&&ckAll(C).find(x=>x.f==r.f&&x.t==r.t&&x.caps.join()==r.caps.join());
+    if(m){ckStatus();ckPlay(m)}},Math.max(0,400-(Date.now()-started)))};
+  const here=()=>{timer=setTimeout(()=>{if(id==job)done(createCkEngine().best(req))},50)};
+  try{
+    const code=[ckDirs.toString().replace(/^/,'const ckDirs='),ckJ,ckAll,ckApply,createCkEngine].join(';\n')
+      +';const E=createCkEngine();onmessage=e=>postMessage(E.best(e.data))';
+    ckWorker=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
+    ckWorker.onmessage=e=>done(e.data);
+    ckWorker.onerror=e=>{e.preventDefault();if(id!=job)return;ckWorker=null;here()};
+    ckWorker.postMessage(req)
+  }catch(x){ckWorker=null;here()}}
 function ckClick(i){if(co||($('mode').value=='ai'&&C.turn=='b'))return;
   const m=ct.filter(x=>x.t==i);if(cs!=null&&m.length){ckPlay(m[0]);return}
   const p=C.b[i];if(p&&p.toLowerCase()==C.turn&&i!=cs){cs=i;ct=ckAll(C).filter(x=>x.f==i)}else{cs=null;ct=[]}
   ckRender()}
-function ckReset(){clearTimeout(timer);const b=Array(64).fill(null);
+function ckReset(){ckCancel();const b=Array(64).fill(null);
   for(let i=0;i<64;i++){const r=i>>3,c=i&7;if((r+c)%2){if(r<3)b[i]='b';else if(r>4)b[i]='w'}}
   C={b,turn:'w'};ch=[];cs=null;ct=[];cf=false;ckStatus();ckRender()}
-function ckUndo(){clearTimeout(timer);if(!ch.length)return;
+function ckUndo(){ckCancel();if(!ch.length)return;
   do{C=ch.pop().s}while($('mode').value=='ai'&&C.turn=='b'&&ch.length);
   cs=null;ct=[];ckStatus();ckRender()}
 
+/* ---------- Controls ---------- */
+function undo(){cancelAI();premove=null;if(!hist.length){aiTurn();return}
+  do{S=hist.pop().s}while($('mode').value=='ai'&&S.turn=='b'&&hist.length);
+  sel=null;targets=[];status();render()}
 /* ---------- Game switcher ---------- */
-const CH={click,reset,show:render,flip(){flip=!flip;render()},
-  kick(){if($('mode').value=='ai'&&S.turn=='b'&&!over)timer=setTimeout(()=>{const m=bestMove(S);if(m)play(m)},250)},
-  undo(){clearTimeout(timer);if(!hist.length)return;
-    do{S=hist.pop().s}while($('mode').value=='ai'&&S.turn=='b'&&hist.length);
-    sel=null;targets=[];status();render()}};
-const CK={click:ckClick,reset:ckReset,show:ckRender,kick:ckKick,undo:ckUndo,flip(){cf=!cf;ckRender()}};
-let G=CH;
-function setGame(g){clearTimeout(timer);const ck=g=='ck';G=ck?CK:CH;
+let game='ch';
+const modes={ch:'2p',ck:'2p'};
+function showLevels(){const ai=$('mode').value=='ai',ck=game=='ck';
+  $('levelrow').hidden=!ai||ck;$('cklevelrow').hidden=!ai||!ck;$('engine').hidden=!ai||ck}
+function setGame(g){
+  if(g==game)return;
+  modes[game]=$('mode').value;
+  /* pause the game being left; its position is kept */
+  if(game=='ch'){cancelAI();premove=null;sel=null;targets=[];pending=null;$('promo').classList.remove('on');status()}
+  else{ckCancel();cs=null;ct=[];ckStatus()}
+  game=g;const ck=g=='ck';
   document.querySelectorAll('.tab').forEach(t=>{const on=t.dataset.g==g;t.classList.toggle('on',on);t.setAttribute('aria-selected',on)});
   $('h').textContent=document.title=ck?'Checkers':'Chess';
   $('mode').options[1].text=ck?'Play Red vs computer':'Play White vs computer';
+  $('mode').value=modes[g];
   $('l1').textContent=ck?'Red captured':'White captured';
-  pending=null;$('promo').classList.remove('on');G.show();G.kick()}
+  $('board').setAttribute('aria-label',ck?'Checkers board':'Chess board');
+  showLevels();
+  if(ck){ckRender();ckKick()}else{render();aiTurn()}}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>setGame(t.dataset.g));
-$('new').onclick=()=>G.reset();
-$('mode').onchange=()=>G.reset();
-$('flip').onclick=()=>G.flip();
-$('undo').onclick=()=>G.undo();
+$('new').onclick=()=>game=='ck'?ckReset():reset();
+$('mode').onchange=()=>{showLevels();game=='ck'?ckReset():reset()};
+$('level').onchange=()=>{if($('mode').value=='ai'&&S.turn=='b'&&!over)aiTurn()};
+$('cklevel').onchange=()=>ckKick();
+$('board').addEventListener('contextmenu',e=>{if(game=='ch'&&(premove||premoving())){e.preventDefault();clearPremove()}});
+document.addEventListener('keydown',e=>{if(e.key=='Escape'&&game=='ch')clearPremove()});
+$('flip').onclick=()=>{if(game=='ck'){cf=!cf;ckRender()}else{flip=!flip;render()}};
+$('undo').onclick=()=>game=='ck'?ckUndo():undo();
+showLevels();
 ckReset();reset();
 </script>
 

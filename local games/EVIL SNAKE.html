@@ -14,6 +14,11 @@ body{display:flex;align-items:center;justify-content:center}
 canvas{display:block;width:100%;height:100%}
 #game{flex:none;display:flex;flex-direction:column}
 #hud{display:flex;justify-content:space-between;align-items:baseline;font-size:18px;line-height:30px;height:30px;padding:0 2px;pointer-events:none}
+#sprint{height:14px;border:2px solid var(--fg);margin-bottom:6px;position:relative}
+#sfill{height:100%;width:100%;background:var(--food)}
+#parry{font-size:14px;font-weight:bold;line-height:20px;margin-bottom:4px;text-align:right;color:var(--blue)}
+#parry.cooling{color:var(--fg);opacity:.65}
+#tint{position:fixed;inset:0;background:rgba(255,255,255,.5);pointer-events:none;z-index:10}
 #msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:22px;background:var(--overlay);padding:20px;cursor:default;overflow-y:auto;justify-content:safe center}
 #msg small{font-size:15px;opacity:.7;margin-top:10px}
 .hide{display:none!important}
@@ -59,11 +64,13 @@ canvas{display:block;width:100%;height:100%}
 <body>
 <div id="game">
 <div id="hud"><div>Score: <span id="s">0</span></div><div>Time: <span id="t">0.0</span>s</div><span id="up" class="hide"></span></div>
+<div id="sprint" class="hide" role="meter" aria-label="Sprint charge" aria-valuemin="0" aria-valuemax="4"><div id="sfill"></div></div>
+<div id="parry" class="hide"></div>
 <div id="wrap">
   <canvas id="c"></canvas>
   <div id="msg"><h1 id="title">Evil Snake</h1>
-    <div id="modes"><button class="mbtn on" id="mcamp">Campaign</button><button class="mbtn" id="marc">Arcade</button></div>
-    <div id="mt">Press W, A, S or D to start</div><small id="ms">Swipe on touch screens. Avoid the edges and the missiles.</small>
+    <div id="modes"><button class="mbtn on" id="mcamp">Campaign</button><button class="mbtn" id="marc">Arcade</button><button class="mbtn" id="mnorm">Normal</button></div>
+    <div id="mt">Press WASD or an arrow key to start</div><small id="ms">Swipe on touch screens. Avoid the edges and the missiles.</small>
     <div id="hs"></div>
     <div id="arcade" class="hide"></div>
     <div id="attacks" class="hide"></div>
@@ -78,6 +85,7 @@ canvas{display:block;width:100%;height:100%}
   <div id="cards" class="ov"><h2>Level up!</h2><div id="cardrow"></div><button class="btn" id="skip">Skip (Esc)</button></div>
 </div>
 </div>
+<div id="tint" class="hide"></div>
 <script>
 (function(){
   var SIZE=24, FOODS=5, STEP=100;
@@ -86,10 +94,13 @@ canvas{display:block;width:100%;height:100%}
   var pauseEl=document.getElementById('pause'), cardsEl=document.getElementById('cards'), rowEl=document.getElementById('cardrow');
   var gameEl=document.getElementById('game'), wrapEl=document.getElementById('wrap');
   var msg=document.getElementById('msg'), mt=document.getElementById('mt'), ms=document.getElementById('ms');
-  var arcEl=document.getElementById('arcade'), atkEl=document.getElementById('attacks'), mcamp=document.getElementById('mcamp'), marc=document.getElementById('marc');
-  var cols,rows,snake,dir,nextDir,foods,state,t0,tFinal,timer,m,nextAt,ex,nextEx,v,nextV,up,eaten,invulnUntil,pauseStart,cardOpts,fl=[],nextFl=0,stunUntil=0,flashUntil=0,acid=null,drops=[],acidAt=Infinity,dashReady=true,dashFire=0,dashCool=0,dashRedUntil=0,dashLeft=0,dashStart=0,dashEnd=0,bo=null,nextBo=0;
+  var arcEl=document.getElementById('arcade'), atkEl=document.getElementById('attacks'), mcamp=document.getElementById('mcamp'), marc=document.getElementById('marc'), mnorm=document.getElementById('mnorm');
+  var parryEl=document.getElementById('parry'), tintEl=document.getElementById('tint');
+  var sprintEl=document.getElementById('sprint'), sfillEl=document.getElementById('sfill');
+  var cols,rows,snake,dir,nextDir,foods,state,t0,tFinal,m,nextAt,ex,nextEx,v,nextV,up,eaten,invulnUntil,pauseStart,cardOpts,fl=[],nextFl=0,stunUntil=0,flashUntil=0,acid=null,drops=[],acidAt=Infinity,charge=4000,sprinting=false,spaceHeld=false,chargeWait=0,moveProg=0,lastFrame=0,parryCool=0,parryPress=-Infinity,pendingHit=null,freezeLeft=0,bo=null,nextBo=0;
   var atk={missile:true,vmissile:true,explosion:true,flashbang:false,acid:false,blackout:false};
-  var mode='campaign', score=0, level=1, lvlApples=0, hi={campaign:0,arcade:0};
+  var mode='campaign', score=0, level=1, lvlApples=0, hi={campaign:0,arcade:0,normal:0};
+  var MODE_NAMES={campaign:'Campaign',arcade:'Arcade',normal:'Normal'};
   var DIRS={w:[0,-1],a:[-1,0],s:[0,1],d:[1,0]};
   var RC={Common:'#9ca3af',Uncommon:'#22c55e',Epic:'#a855f7',Legendary:'#facc15',Arcade:'#ef4444'};
   var CARDS=[
@@ -98,7 +109,8 @@ canvas{display:block;width:100%;height:100%}
     {id:'digest',name:'Slow Digestion',desc:'Your tail grows 3x less',rating:'Uncommon',once:true},
     {id:'shoes',name:'Fast Shoes',desc:'Gain +2 Speed',rating:'Common',once:true},
     {id:'shield',name:'Shield',desc:'Prevent 1 hit of Damage',rating:'Legendary'},
-    {id:'dash',name:'Dash',desc:'Press Spacebar to dash!',rating:'Epic',once:true},
+    {id:'sprint',name:'Sprint',desc:'Hold Spacebar to sprint!',rating:'Epic',once:true},
+    {id:'feedbacker',name:'The Feedbacker',desc:'Press F to parry',rating:'Epic',once:true},
     {id:'wormhole',name:'Wormhole',desc:'Instead of the walls killing you, they teleport you to the opposite side',rating:'Uncommon',once:true},
     {id:'borders',name:'Bigger Borders',desc:'Increase the game border by 50x50 Pixels on each side!',rating:'Uncommon',max:2},
     {id:'faster',name:'Faster Stages',desc:'Decrease the amount of apples needed to goto the next level by 2',rating:'Uncommon'},
@@ -110,10 +122,11 @@ canvas{display:block;width:100%;height:100%}
     {id:'friendly',max:1,blurb:'Tail never kills you'},
     {id:'limdigest',max:1,blurb:'Only grow up to 3 length'},
     {id:'wormhole',max:1,blurb:'Walls wrap around'},
-    {id:'dash',max:1,blurb:'Spacebar to dash'},
+    {id:'sprint',max:1,blurb:'Hold Spacebar to sprint'},
+    {id:'feedbacker',max:1,blurb:'Press F to parry'},
     {id:'borders',max:2,blurb:'+50px border on each side'}
   ];
-  function newUp(){return {friendly:0,apples:0,digest:0,shoes:0,shield:0,wormhole:0,dash:0,borders:0,faster:0,limdigest:0};}
+  function newUp(){return {friendly:0,apples:0,digest:0,shoes:0,shield:0,wormhole:0,sprint:0,feedbacker:0,borders:0,faster:0,limdigest:0};}
   function center(){ return {x:Math.floor(cols/2),y:Math.floor(rows/2)}; }
   function applySize(){
     cols=Math.floor((648+100*up.borders)/SIZE); rows=Math.floor((552+100*up.borders)/SIZE);
@@ -125,21 +138,26 @@ canvas{display:block;width:100%;height:100%}
   up=newUp(); eaten=0; invulnUntil=0;
   function pts(){ return Math.floor(score+1e-6); }
   function mult(){ return mode==='campaign' ? 1+0.15*(level-1) : 1; }
-  function need(){ return Math.max(1,20+5*(level-1)-2*up.faster); }
+  // apples needed for levels 1-6; every level after that needs 2 more than the last
+  var NEED=[15,20,24,27,31,35];
+  function need(){
+    var base=level<=NEED.length?NEED[level-1]:NEED[NEED.length-1]+2*(level-NEED.length);
+    return Math.max(1,base-2*up.faster);
+  }
   function loadHi(){
-    try{ hi.campaign=+localStorage.getItem('evilsnake_hi_campaign')||0; hi.arcade=+localStorage.getItem('evilsnake_hi_arcade')||0; }catch(e){}
+    try{ hi.campaign=+localStorage.getItem('evilsnake_hi_campaign')||0; hi.arcade=+localStorage.getItem('evilsnake_hi_arcade')||0; hi.normal=+localStorage.getItem('evilsnake_hi_normal')||0; }catch(e){}
   }
   function saveHi(){
     var s=pts();
     if(s>hi[mode]){ hi[mode]=s; try{ localStorage.setItem('evilsnake_hi_'+mode,String(s)); }catch(e){} return true; }
     return false;
   }
-  function showHi(){ document.getElementById('hs').textContent='High score ('+(mode==='arcade'?'Arcade':'Campaign')+'): '+hi[mode]; }
+  function showHi(){ document.getElementById('hs').textContent='High score ('+MODE_NAMES[mode]+'): '+hi[mode]; }
   function cardById(id){ for(var i=0;i<CARDS.length;i++) if(CARDS[i].id===id) return CARDS[i]; }
-  function baseSpd(){ return mode==='arcade'?+sp.value:7; }
+  function baseSpd(){ return mode==='campaign'?7:+sp.value; }
   function recalc(){
     var lvl=Math.min(11,baseSpd()+2*up.shoes);
-    FOODS=(mode==='arcade'?+fr.value:5)+2*up.apples;
+    FOODS=(mode==='campaign'?5:+fr.value)+2*up.apples;
     STEP=Math.round(210-lvl*16);
   }
   function updateUp(){
@@ -153,7 +171,12 @@ canvas{display:block;width:100%;height:100%}
     if(up.borders) p.push('Bigger Borders x'+up.borders);
     if(up.faster) p.push('Faster Stages x'+up.faster);
     if(up.limdigest) p.push('Limited Digestion');
+    if(up.feedbacker) p.push('The Feedbacker');
     upEl.textContent=p.join(' \u00b7 ');
+    if(sprintEl.classList.contains('hide')===!!up.sprint){ sprintEl.classList.toggle('hide',!up.sprint); fit(); }
+    drawCharge();
+    if(parryEl.classList.contains('hide')===!!up.feedbacker){ parryEl.classList.toggle('hide',!up.feedbacker); fit(); }
+    drawParry();
   }
   function availableCards(){
     return CARDS.filter(function(c){
@@ -165,11 +188,44 @@ canvas{display:block;width:100%;height:100%}
       return true;
     });
   }
+  // A "frame" is 1/60s. The window is the frame of the hit plus two frames either side.
+  var FRAME=1000/60, PARRY_WINDOW=2.5*FRAME, PARRY_FREEZE=650, PARRY_COOL=5500, PARRY_INV=600;
+  function held(){ return !!pendingHit || freezeLeft>0; }
   function harm(){
     var now=performance.now();
+    if(held()) return true;
     if(now<invulnUntil) return false;
-    if(up.shield>0){ up.shield--; invulnUntil=now+1500; updateUp(); return false; }
+    if(up.feedbacker){
+      if(now-parryPress<=PARRY_WINDOW){ startParry(); return true; } // F just before the hit
+      if(parryCool<=0){ pendingHit={t:now}; return true; }          // wait a moment for a late F
+    }
+    return takeHit();
+  }
+  function takeHit(){
+    if(up.shield>0){ up.shield--; invulnUntil=performance.now()+1500; updateUp(); return false; }
     die(); return true;
+  }
+  function pressParry(t){
+    if(!up.feedbacker || parryCool>0) return;
+    parryCool=PARRY_COOL; parryPress=t; // every press uses the cooldown, hit or miss
+    if(pendingHit && t-pendingHit.t<=PARRY_WINDOW) startParry();
+    drawParry();
+  }
+  function startParry(){ pendingHit=null; parryPress=-Infinity; freezeLeft=PARRY_FREEZE; }
+  function clearParry(){ pendingHit=null; freezeLeft=0; parryPress=-Infinity; tintEl.classList.add('hide'); }
+  function drawParry(){
+    parryEl.textContent='Feedbacker [F]: '+(parryCool>0?(Math.ceil(parryCool/100)/10).toFixed(1)+'s':'READY');
+    parryEl.classList.toggle('cooling',parryCool>0);
+  }
+  // Runs while the game is held. Shifting every timer by the elapsed time keeps everything still.
+  function updateHold(now,elapsed){
+    shiftTimes(elapsed);
+    if(freezeLeft>0){
+      freezeLeft-=elapsed;
+      if(freezeLeft<=0){ freezeLeft=0; invulnUntil=now+PARRY_INV; moveProg=0; }
+    } else if(now-pendingHit.t>PARRY_WINDOW){
+      pendingHit=null; moveProg=0; takeHit();
+    }
   }
   function shiftTimes(dt){
     t0+=dt; nextAt+=dt; nextEx+=dt; nextV+=dt; nextFl+=dt; nextBo+=dt; if(bo) bo.end+=dt; invulnUntil+=dt;
@@ -177,11 +233,6 @@ canvas{display:block;width:100%;height:100%}
     if(flashUntil) flashUntil+=dt;
     fl.forEach(function(e){ e.t+=dt; e.boom+=dt; });
     acidAt+=dt;
-    if(dashFire) dashFire+=dt;
-    dashStart+=dt;
-    if(dashEnd) dashEnd+=dt;
-    dashCool+=dt;
-    if(dashRedUntil) dashRedUntil+=dt;
     if(acid){ acid.warn+=dt; acid.down+=dt; acid.in+=dt; acid.out+=dt; acid.gone+=dt; acid.nextDrop+=dt; }
     drops.forEach(function(d){ d.t+=dt; });
     if(m){ m.warn+=dt; m.fly+=dt; }
@@ -189,7 +240,7 @@ canvas{display:block;width:100%;height:100%}
     ex.forEach(function(e){ e.t+=dt; e.boom+=dt; });
   }
   function fillPause(){
-    var rowsData=[['Mode',mode==='arcade'?'Arcade':'Campaign'],['Score',pts()],['High score',Math.max(hi[mode],pts())],['Time',((pauseStart-t0)/1000).toFixed(1)+'s'],['Length',snake.length]];
+    var rowsData=[['Mode',MODE_NAMES[mode]],['Score',pts()],['High score',Math.max(hi[mode],pts())],['Time',((pauseStart-t0)/1000).toFixed(1)+'s'],['Length',snake.length]];
     if(mode==='campaign'){ rowsData.push(['Level',level]); rowsData.push(['Multiplier','x'+mult().toFixed(2)]); rowsData.push(['Apples this level',lvlApples+' / '+need()]); }
     var ps=document.getElementById('pstats'); ps.innerHTML='';
     rowsData.forEach(function(r){
@@ -212,7 +263,7 @@ canvas{display:block;width:100%;height:100%}
   }
   function pauseGame(){
     if(state!=='playing') return;
-    state='paused'; pauseStart=performance.now(); fillPause(); pauseEl.classList.add('on');
+    state='paused'; stopSprint(); pauseStart=performance.now(); fillPause(); pauseEl.classList.add('on');
   }
   function resumeGame(){
     if(state!=='paused') return;
@@ -225,7 +276,7 @@ canvas{display:block;width:100%;height:100%}
     reset();
   }
   function levelUp(){
-    snake=[center()]; bo=null; m=null; v=null; ex=[]; fl=[]; stunUntil=0; flashUntil=0; acid=null; drops=[]; acidAt=Infinity; dashFire=0; dashRedUntil=0; dashLeft=0; dashEnd=0;
+    snake=[center()]; bo=null; m=null; v=null; ex=[]; fl=[]; stunUntil=0; flashUntil=0; acid=null; drops=[]; acidAt=Infinity; stopSprint(); clearParry();
     foods.forEach(function(f,i){ if(f.x===snake[0].x&&f.y===snake[0].y) foods[i]=spawn(); });
     level++; lvlApples=0; state='cards'; pauseStart=performance.now();
     cardOpts=availableCards().sort(function(){return Math.random()-0.5;}).slice(0,2);
@@ -252,11 +303,12 @@ canvas{display:block;width:100%;height:100%}
     up[c.id]++;
     if(c.id==='borders'){ applySize(); snake=[center()]; foods=[]; for(var q=0;q<FOODS;q++) foods.push(spawn()); }
     if(c.id==='apples'){ recalc(); foods.push(spawn()); foods.push(spawn()); }
-    if(c.id==='shoes'){ recalc(); clearInterval(timer); timer=setInterval(tick,STEP); }
+    if(c.id==='shoes') recalc();
     updateUp(); cardsEl.classList.remove('on');
     shiftTimes(performance.now()-pauseStart); state='playing';
     acidAt=performance.now()+7000+Math.random()*7000;
-    if(c.id==='dash'){ dashReady=true; dashFire=0; dashRedUntil=performance.now()+750; }
+    if(c.id==='sprint') refillSprint();
+    if(c.id==='feedbacker'){ parryCool=0; drawParry(); }
   }
 
   function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
@@ -277,21 +329,22 @@ canvas{display:block;width:100%;height:100%}
     if(mode==='arcade'){ for(var k in arc) up[k]=arc[k]; }
     applySize();
     snake=[center()];
-    dir=null; nextDir=null; foods=[]; state='ready'; t0=0; tFinal=0; bo=null; m=null; v=null; ex=[]; fl=[]; stunUntil=0; flashUntil=0; acid=null; drops=[]; acidAt=Infinity; dashReady=true; dashFire=0; dashCool=0; dashRedUntil=0; dashLeft=0; dashEnd=0;
+    dir=null; nextDir=null; foods=[]; state='ready'; t0=0; tFinal=0; bo=null; m=null; v=null; ex=[]; fl=[]; stunUntil=0; flashUntil=0; acid=null; drops=[]; acidAt=Infinity; refillSprint(); moveProg=0; clearParry(); parryCool=0;
     recalc(); eaten=0; invulnUntil=0; updateUp();
     pauseEl.classList.remove('on'); cardsEl.classList.remove('on');
     for(var i=0;i<FOODS;i++) foods.push(spawn());
     score=0; level=1; lvlApples=0; sEl.textContent='0'; tEl.textContent='0.0'; showHi();
-    mt.textContent='Press W, A, S or D to start';
+    mt.textContent='Press WASD or an arrow key to start';
     ms.textContent=mode==='arcade'
       ? 'Endless mode. Choose your starting upgrades below.'
+      : mode==='normal'
+      ? 'Classic snake. Avoid the edges and your tail.'
       : 'Swipe on touch screens. Avoid the edges and the missiles.';
     msg.classList.remove('hide');
-    clearInterval(timer); timer=setInterval(tick,STEP);
     draw();
   }
   function start(d){
-    state='playing'; t0=performance.now(); nextDir=d; dir=d; nextAt=t0+3000+Math.random()*1000; nextEx=t0+3000+Math.random()*2000; nextV=t0+5000+Math.random()*1000; nextFl=t0+11000+Math.random()*4000; nextBo=t0+10000; acidAt=t0+7000+Math.random()*7000; if(up.dash){ dashReady=true; dashFire=0; dashRedUntil=t0+750; }
+    state='playing'; t0=performance.now(); nextDir=d; dir=d; nextAt=t0+3000+Math.random()*1000; nextEx=t0+3000+Math.random()*2000; nextV=t0+5000+Math.random()*1000; nextFl=t0+11000+Math.random()*4000; nextBo=t0+10000; acidAt=t0+7000+Math.random()*7000; moveProg=0; refillSprint(); clearParry(); parryCool=0; drawParry();
     msg.classList.add('hide');
   }
   function input(k){
@@ -304,11 +357,11 @@ canvas{display:block;width:100%;height:100%}
     }
   }
   function die(){
-    state='dead'; bo=null; m=null; v=null; ex=[]; fl=[]; stunUntil=0; flashUntil=0; acid=null; drops=[]; acidAt=Infinity; dashFire=0; dashRedUntil=0; dashLeft=0; dashEnd=0; tFinal=(performance.now()-t0)/1000;
+    state='dead'; bo=null; m=null; v=null; ex=[]; fl=[]; stunUntil=0; flashUntil=0; acid=null; drops=[]; acidAt=Infinity; stopSprint(); clearParry(); tFinal=(performance.now()-t0)/1000;
     tEl.textContent=tFinal.toFixed(1);
     var nh=saveHi(); showHi();
     mt.textContent='You died. Score '+pts()+', time '+tFinal.toFixed(1)+'s'+(nh?' — new high score!':'');
-    ms.textContent='Press W, A, S or D to play again';
+    ms.textContent='Press WASD or an arrow key to play again';
     msg.classList.remove('hide');
   }
   function tick(){
@@ -340,11 +393,11 @@ canvas{display:block;width:100%;height:100%}
     ctx.clearRect(0,0,cv.width,cv.height);
     ctx.fillStyle=css('--food');
     foods.forEach(function(f){ctx.fillRect(f.x*SIZE+1,f.y*SIZE+1,SIZE-2,SIZE-2);});
-    var redNow=performance.now()<dashRedUntil && Math.floor(performance.now()/100)%2===0;
-    var orangeNow=performance.now()<dashEnd;
-    ctx.fillStyle=orangeNow?'#f97316':css(redNow?'--food':'--me');
+    var redNow=sprinting && Math.floor(performance.now()/100)%2===0;
+    var blueNow=freezeLeft>0 && Math.floor(performance.now()/100)%2===0;
+    ctx.fillStyle=blueNow?'#1d6bff':css(redNow?'--food':'--me');
     snake.forEach(function(p,i){
-      ctx.globalAlpha=i===0?((performance.now()<invulnUntil&&Math.floor(performance.now()/100)%2)?0.3:1):0.75;
+      ctx.globalAlpha=blueNow?1:i===0?((performance.now()<invulnUntil&&Math.floor(performance.now()/100)%2)?0.3:1):0.75;
       ctx.fillRect(p.x*SIZE+1,p.y*SIZE+1,SIZE-2,SIZE-2);
     });
     ctx.globalAlpha=1;
@@ -386,23 +439,31 @@ canvas{display:block;width:100%;height:100%}
   }
   var WARN=1000, FLY=500, FUSE=750, FLASH=250;
   var FB_FUSE=500, FB_STUN=1500;
-  var DASH_TIME=500, DASH_INV=750, DASH_COOL=5000, DASH_TILES=3;
-  function useDash(){
-    var now=performance.now();
-    if(!up.dash || !dashReady || dashLeft) return;
-    dashReady=false; dashCool=now+DASH_COOL;
-    dashStart=now; dashEnd=now+DASH_TIME; dashLeft=DASH_TILES; dashFire=now+DASH_TIME/DASH_TILES;
-    invulnUntil=Math.max(invulnUntil,now+DASH_INV);
+  var SPRINT_MAX=4000, SPRINT_DELAY=750, SPRINT_REGEN=0.75, SPRINT_MULT=1.5;
+  function drawCharge(){
+    sfillEl.style.width=(100*charge/SPRINT_MAX)+'%';
+    sprintEl.setAttribute('aria-valuenow',(charge/1000).toFixed(1));
   }
-  function updateDash(now){
-    if(!up.dash) return;
-    if(dashLeft && now>=dashFire){
-      dashLeft--;
-      if(dashLeft) dashFire+=DASH_TIME/DASH_TILES; else dashFire=0;
-      tick();
+  function refillSprint(){ charge=SPRINT_MAX; chargeWait=0; sprinting=false; spaceHeld=false; drawCharge(); }
+  function stopSprint(){
+    if(sprinting) chargeWait=SPRINT_DELAY;
+    sprinting=false; spaceHeld=false;
+  }
+  function updateSprint(now,dt){
+    if(!up.sprint) return;
+    sprinting=spaceHeld && charge>0 && now>=stunUntil;
+    if(sprinting){
+      charge=Math.max(0,charge-dt); chargeWait=SPRINT_DELAY;
+      if(charge===0) spaceHeld=false; // empty: press Space again to sprint
+    } else {
+      var wait=Math.min(chargeWait,dt);
+      chargeWait-=wait; charge=Math.min(SPRINT_MAX,charge+(dt-wait)*SPRINT_REGEN);
     }
-    if(dashEnd && now>=dashEnd && !dashLeft) dashEnd=0;
-    if(!dashReady && !dashLeft && now>=dashCool){ dashReady=true; dashRedUntil=now+750; }
+    drawCharge();
+  }
+  function updateMovement(dt){
+    moveProg+=dt*(sprinting?SPRINT_MULT:1)/STEP;
+    while(moveProg>=1 && state==='playing' && !held()){ moveProg-=1; tick(); }
   }
   var ACID_H=SIZE*4, ACID_WARN=3000, ACID_DOWN=2000, ACID_STAY=15000, ACID_FALL=4000;
   var ACID_CLOUD='#2e8b3d', ACID_DROP='#22c55e';
@@ -463,6 +524,7 @@ canvas{display:block;width:100%;height:100%}
     drops=drops.filter(function(d){ return !d.hit && dropY(d,now)<cv.height; });
   }
   function atkOn(n){
+    if(mode==='normal') return false;
     if(mode==='campaign'){ if(n==='flashbang') return level>=2; if(n==='acid') return level>=4; if(n==='blackout') return level>=5; return true; }
     return !!atk[n];
   }
@@ -645,17 +707,20 @@ canvas{display:block;width:100%;height:100%}
   }
   function loopTime(){
     var now=performance.now();
+    var elapsed=lastFrame?now-lastFrame:0, dt=Math.min(100,elapsed); lastFrame=now;
     if(state==='playing'){
-      tEl.textContent=((now-t0)/1000).toFixed(1);
-      updateDash(now);
-      if(state==='playing') updateMissile(now);
-      if(state==='playing') updateVMissile(now);
-      if(state==='playing') updateExplosions(now);
-      if(state==='playing') updateFlashbangs(now);
-      if(state==='playing') updateAcid(now);
-      if(state==='playing') updateBlackout(now);
-      if(state==='playing') draw();
+      if(held()) updateHold(now,elapsed);
+      else {
+        if(parryCool>0){ parryCool=Math.max(0,parryCool-dt); drawParry(); }
+        updateSprint(now,dt);
+        [function(){updateMovement(dt);},
+         function(){updateMissile(now);},function(){updateVMissile(now);},function(){updateExplosions(now);},
+         function(){updateFlashbangs(now);},function(){updateAcid(now);},function(){updateBlackout(now);}
+        ].forEach(function(f){ if(state==='playing' && !held()) f(); });
+      }
+      if(state==='playing'){ tEl.textContent=((now-t0)/1000).toFixed(1); draw(); }
     }
+    tintEl.classList.toggle('hide',!(state==='playing' && freezeLeft>0));
     requestAnimationFrame(loopTime);
   }
 
@@ -715,15 +780,18 @@ canvas{display:block;width:100%;height:100%}
     mode=md;
     mcamp.classList.toggle('on',md==='campaign');
     marc.classList.toggle('on',md==='arcade');
+    mnorm.classList.toggle('on',md==='normal');
     arcEl.classList.toggle('hide',md!=='arcade');
     atkEl.classList.toggle('hide',md!=='arcade');
-    document.getElementById('settings').classList.toggle('hide',md!=='arcade');
+    document.getElementById('settings').classList.toggle('hide',md==='campaign');
     reset();
   }
   mcamp.addEventListener('click',function(){ setMode('campaign'); });
   marc.addEventListener('click',function(){ setMode('arcade'); });
+  mnorm.addEventListener('click',function(){ setMode('normal'); });
   renderArc(); renderAtk();
 
+  var ARROWS={arrowup:'w',arrowleft:'a',arrowdown:'s',arrowright:'d'};
   window.addEventListener('keydown',function(e){
     if(e.key==='Escape'){
       e.preventDefault();
@@ -736,10 +804,17 @@ canvas{display:block;width:100%;height:100%}
       if(ci>=0){ var c=cardOpts[ci]; if(c) choose(c); }
       return;
     }
-    if(e.key===' '){ if(state==='playing'){ e.preventDefault(); useDash(); } return; }
+    if(e.key===' '){ if(state==='playing'){ e.preventDefault(); if(!e.repeat) spaceHeld=true; } return; }
     var k=e.key.toLowerCase();
+    if(k==='f'){ if(state==='playing' && !e.repeat) pressParry(performance.now()); return; }
+    if(ARROWS[k]){
+      if(e.target.type==='range') return; // keyboard users can still adjust a focused slider
+      k=ARROWS[k];
+    }
     if(DIRS[k]){ e.preventDefault(); input(k); }
   });
+  window.addEventListener('keyup',function(e){ if(e.key===' ') spaceHeld=false; });
+  window.addEventListener('blur',function(){ spaceHeld=false; });
   document.getElementById('resume').addEventListener('click',resumeGame);
   document.getElementById('tomenu').addEventListener('click',toMenu);
   document.getElementById('skip').addEventListener('click',skipCard);
@@ -764,6 +839,7 @@ canvas{display:block;width:100%;height:100%}
   }
   fr.addEventListener('input',function(){applySettings(); if(state!=='playing') reset();});
   sp.addEventListener('input',function(){applySettings(); if(state!=='playing') reset();});
+  [fr,sp].forEach(function(el){ el.addEventListener('pointerup',function(){ el.blur(); }); });
   applySettings();
 
   loadHi(); reset(); loopTime();

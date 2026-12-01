@@ -30,3 +30,6 @@ https://truffled.cv/iframe.html?g=AGJEBBI5BEWoRDKRRCKcBERMhSfMwCUUxW
 
 Battle Cats
 https://truffled.cv/iframe.html?g=KsQAaoFHAgACPoVEWAhSfMwCUUxW
+
+I.RULE
+https://doctorhummer.itch.io/irule or https://spawndotenter.github.io/I.RULE-webport/

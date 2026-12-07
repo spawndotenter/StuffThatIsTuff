@@ -8,7 +8,7 @@ pacman
 https://gist.github.com/onnayokheng/fd2ca1a74d9d427ff7461745afccac88#file-index-html
 
 gd
-https://github.com/ale7208/Geometry-Dash-webport
+https://github.com/web-ports/geometry-dash/tree/main
 
 cookie clicker
 https://orteil.dashnet.org/cookieclicker/
@@ -39,3 +39,6 @@ https://github.com/AlexBoops/ddlc-plus-port
 
 PvZ Fusion
 https://github.com/gays-studio/pvzfusion
+
+Hollow Knight
+https://github.com/Stratus-Games/Hollow-Knight-Webport

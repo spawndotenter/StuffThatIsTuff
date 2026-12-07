@@ -33,3 +33,9 @@ https://truffled.cv/iframe.html?g=KsQAaoFHAgACPoVEWAhSfMwCUUxW
 
 I.RULE
 https://doctorhummer.itch.io/irule or https://spawndotenter.github.io/I.RULE-webport/
+
+DDLC
+https://github.com/AlexBoops/ddlc-plus-port
+
+PvZ Fusion
+https://github.com/gays-studio/pvzfusion

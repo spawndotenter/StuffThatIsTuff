@@ -38,7 +38,11 @@ DDLC
 https://github.com/AlexBoops/ddlc-plus-port
 
 PvZ Fusion
-https://github.com/gays-studio/pvzfusion
+chinese: https://github.com/gays-studio/pvzfusion
+english: https://github.com/AlexBoops/PVZF-Port/blob/main/single-pvzf.html
 
 Hollow Knight
 https://github.com/Stratus-Games/Hollow-Knight-Webport
+
+PvZ GOTY
+https://github.com/web-ports/pvz

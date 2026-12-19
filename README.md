@@ -49,3 +49,6 @@ https://github.com/web-ports/pvz
 
 Windowkill
 https://github.com/spawndotenter/windowkill-webport/blob/main/SinglefileWindowkill.html
+
+Super Meat Boy
+https://github.com/spawndotenter/super-meat-boy-webport/
